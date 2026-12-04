@@ -119,14 +119,14 @@ jobs:
         run: |
           echo "## فيديو النهاردة 🎬" >> "$GITHUB_STEP_SUMMARY"
           if [ -f metadata.json ]; then
-            python3 -c "
+            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           m = json.load(open('metadata.json'))
           print(f"- **الأداة:** {m['tool_name']}")
           print(f"- **العنوان:** {m['title']}")
           print(f"- **المدة:** {m['duration_seconds']} ثانية")
           print(f"- **يوتيوب (Private):** {m['youtube_url'] or 'لم يُرفع (تخطّي الرفع)'}")
-          " >> "$GITHUB_STEP_SUMMARY"
+          PY
           else
             echo "التشغيلة فشلت قبل ما تطلع ميتاداتا — شوف اللوج فوق." >> "$GITHUB_STEP_SUMMARY"
           fi
