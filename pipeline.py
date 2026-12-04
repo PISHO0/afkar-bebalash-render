@@ -211,12 +211,17 @@ def pick_tool_and_script(api_key, tools, last_tool, force_tool=None):
             "مناسب للأداة\"}"
         )
 
-    # محاولتين: لو جيميناي اختار أداة برّه القائمة أو كرر أداة البارح، نعيد.
+    # 3 محاولات: لو جيميناي اختار أداة برّه القائمة أو كرر أداة البارح
+    # أو رجّع JSON مكسور، نعيد.
     for attempt in range(1, 4):
         text = gemini_generate(api_key, prompt, temperature=0.9,
-                               max_tokens=1500)
-        data = parse_gemini_json(
-            text, ["tool_name", "script_eg", "search_keywords"])
+                               max_tokens=4000)
+        try:
+            data = parse_gemini_json(
+                text, ["tool_name", "script_eg", "search_keywords"])
+        except PipelineError as e:
+            log.warning("Gemini reply was not valid JSON (%s), retrying...", e)
+            continue
         tool = data["tool_name"].strip()
         if tool == last_tool:
             log.warning("Gemini picked yesterday's tool (%s), retrying...", tool)
