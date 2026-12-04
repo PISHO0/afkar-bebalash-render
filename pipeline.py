@@ -212,7 +212,7 @@ def pick_tool_and_script(api_key, tools, last_tool, force_tool=None):
         )
 
     # محاولتين: لو جيميناي اختار أداة برّه القائمة أو كرر أداة البارح، نعيد.
-    for attempt in range(1, 3):
+    for attempt in range(1, 4):
         text = gemini_generate(api_key, prompt, temperature=0.9,
                                max_tokens=1500)
         data = parse_gemini_json(
@@ -232,7 +232,7 @@ def pick_tool_and_script(api_key, tools, last_tool, force_tool=None):
                         words)
         return data
     raise PipelineError(
-        "Gemini kept picking an invalid or repeated tool after 2 attempts.")
+        "Gemini kept picking an invalid or repeated tool after 3 attempts.")
 
 
 def write_metadata(api_key, tool_name, tool_url, script_eg):
