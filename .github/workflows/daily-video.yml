@@ -1,0 +1,132 @@
+# مصنع فيديوهات "أفكار ببلاش" — GitHub Actions فقط (من غير n8n، من غير سيرفر)
+#
+# بيشتغل كل يوم الساعة 18:00 UTC (= 8 مساءً بتوقيت القاهرة في الشتاء،
+# و9 مساءً في الصيف لأن مصر بتقدّم الساعة — شوف SETUP-GITHUB.md).
+# بيعمل فيديو قصير عن أداة مجانية مختلفة كل يوم، ويرفعه على يوتيوب Private.
+# بيشوي يراجع الفيديو وينشره بنفسه — مفيش نشر تلقائي أبداً.
+#
+# الملفات المطلوبة في المستودع (جنب المجلد .github):
+#   pipeline.py, render-script.sh, tools-list.md, last-tool.txt
+#
+# الأسرار المطلوبة (Settings → Secrets and variables → Actions):
+#   GEMINI_API_KEY, PIXABAY_API_KEY,
+#   YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN
+#
+# المستودع Public = دقائق Actions مجانية غير محدودة على الـ runners العادية.
+
+name: Daily Video — أفكار ببلاش
+
+on:
+  schedule:
+    # كل يوم 18:00 UTC (= 20:00 القاهرة شتاءً / 21:00 صيفاً)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      force_tool:
+        description: "أداة معينة من القائمة (اختياري — للتجربة اليدوية)"
+        required: false
+        default: ""
+        type: string
+      skip_upload:
+        description: "يركّب الفيديو بس من غير ما يرفعه على يوتيوب"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write  # عشان نرجّع last-tool.txt للـ repo بعد كل تشغيلة
+
+jobs:
+  make-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests google-api-python-client
+
+      - name: Install ffmpeg and Arabic font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          # خط عربي إضافي مضمون (Noto Naskh Arabic) — عشان الترجمة تظهر متصلة ومظبوطة
+          mkdir -p fonts
+          curl -sL -o fonts/NotoNaskhArabic.ttf \
+            "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf"
+          ls -la fonts/
+
+      - name: Run the video factory
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          chmod +x render-script.sh
+          EXTRA_ARGS=""
+          if [ -n "${{ inputs.force_tool }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force-tool \"${{ inputs.force_tool }}\""
+          fi
+          if [ "${{ inputs.skip_upload }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --skip-upload"
+          fi
+          python3 pipeline.py $EXTRA_ARGS
+
+      - name: Upload rendered video artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-video
+          path: video.mp4
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload metadata (title, tool, YouTube link)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-metadata
+          path: metadata.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Save last tool back to the repo
+        # عشان بكرة الفلو يختار أداة مختلفة — بيعمل commit لـ last-tool.txt
+        if: success()
+        run: |
+          git config user.name "afkar-bebalash-bot"
+          git config user.email "actions@github.com"
+          git add last-tool.txt
+          if git diff --cached --quiet; then
+            echo "last-tool.txt did not change, nothing to commit."
+          else
+            git commit -m "Update last tool: $(cat last-tool.txt)"
+            git push
+          fi
+
+      - name: Job summary
+        if: always()
+        run: |
+          echo "## فيديو النهاردة 🎬" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f metadata.json ]; then
+            python3 -c "
+          import json
+          m = json.load(open('metadata.json'))
+          print(f"- **الأداة:** {m['tool_name']}")
+          print(f"- **العنوان:** {m['title']}")
+          print(f"- **المدة:** {m['duration_seconds']} ثانية")
+          print(f"- **يوتيوب (Private):** {m['youtube_url'] or 'لم يُرفع (تخطّي الرفع)'}")
+          " >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "التشغيلة فشلت قبل ما تطلع ميتاداتا — شوف اللوج فوق." >> "$GITHUB_STEP_SUMMARY"
+          fi
