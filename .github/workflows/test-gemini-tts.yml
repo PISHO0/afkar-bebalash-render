@@ -1,0 +1,49 @@
+name: Test Gemini TTS voices
+on:
+  workflow_dispatch:
+jobs:
+  test-tts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test 3 voices on one Egyptian-Arabic sentence
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import base64, json, os, subprocess, urllib.request, urllib.error
+          API_KEY = os.environ["GEMINI_API_KEY"]
+          TEXT = "أهلا بيكم في قناة أفكار ببلاش. النهاردة هنشرح أداة مجانية تعمل بيها فلوس من غير ما تدفع جنيه واحد، خطوة بخطوة."
+          for voice in ["Fenrir", "Charon", "Kore"]:
+              body = json.dumps({
+                  "contents": [{"parts": [{"text": TEXT}]}],
+                  "generationConfig": {
+                      "responseModalities": ["AUDIO"],
+                      "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}
+                  }
+              }).encode()
+              req = urllib.request.Request(
+                  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+                  data=body,
+                  headers={"x-goog-api-key": API_KEY, "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      data = json.load(r)
+                  part = data["candidates"][0]["content"]["parts"][0]
+                  raw = base64.b64decode(part["inlineData"]["data"])
+                  open(f"/tmp/{voice}.pcm", "wb").write(raw)
+                  subprocess.run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1",
+                                  "-i", f"/tmp/{voice}.pcm", f"tts-{voice}.mp3"],
+                                 check=True, capture_output=True)
+                  print(f"{voice}: OK, {len(raw)} bytes PCM")
+              except urllib.error.HTTPError as e:
+                  print(f"{voice}: HTTP {e.code} - {e.read()[:400]}")
+              except Exception as e:
+                  print(f"{voice}: FAILED: {e}")
+          PYEOF
+          ls -la tts-*.mp3 2>/dev/null || echo "NO MP3 FILES PRODUCED"
+      - name: Upload samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: tts-samples
+          path: tts-*.mp3
+          if-no-files-found: error
