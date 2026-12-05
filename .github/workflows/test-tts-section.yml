@@ -1,0 +1,85 @@
+# تشخيص خطأ TTS 400 — اختبار موجّه (مش التشغيل اليومي)
+#
+# بيشغّل دالة tts_section من pipeline_v2.py نفسها على نصين:
+# (1) جملة قصيرة زي اختبار الأصوات اللي نجح، (2) فقرة طويلة بطول قسم
+# سكربت حقيقي (~300 كلمة). الهدف: نعرف هل الـ 400 سببه طول النص
+# ولا حاجة تانية، ونشوف رسالة الخطأ الكاملة من جوجل.
+# يتشغل يدوي بس من Actions → Diagnose TTS 400 → Run workflow.
+
+name: Diagnose TTS 400
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose-tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and ffmpeg
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Test tts_section with short and long text
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, sys, traceback
+          sys.path.insert(0, ".")
+          import pipeline_v2 as p
+          key = os.environ["GEMINI_API_KEY"]
+          short = ("أهلا بيكم في قناة أفكار ببلاش. النهاردة هنشرح أداة مجانية "
+                   "تعمل بيها فلوس من غير ما تدفع جنيه واحد، خطوة بخطوة.")
+          long_text = (
+              "تخيل إنك تقدر تسأل أي سؤال ويجيلك الرد في ثواني، مش بس إجابة "
+              "عادية، لكن إجابة موثقة بمصادر حقيقية تقدر تراجعها بنفسك. دي "
+              "فكرة أداة بيربليكسيتي، محرك بحث بالذكاء الاصطناعي بيجمع بين "
+              "قوة البحث على الإنترنت وفهم اللغة الطبيعية. بدل ما تدور في "
+              "عشرات الروابط وتقرا مقالات طويلة، بتكتب سؤالك بالعربي أو "
+              "بالإنجليزي، والأداة بتفهم قصدك وبتدور في مصادر موثوقة، وبعدين "
+              "بتقدم لك ملخص واضح ومنظم، ومع كل معلومة رابط المصدر اللي جت "
+              "منه. يعني مفيش إجابات من الهوا، كل حاجة ليها مرجع تقدر تتأكد "
+              "منه. الميزة دي مهمة جدًا لو بتشتغل في البحث أو الكتابة أو "
+              "الدراسة، لأنك بتوفر ساعات من التدوير. والخطة المجانية بتديك "
+              "بحث سريع غير محدود، يعني تقدر تسأل زي ما انت عايز من غير ما "
+              "تدفع جنيه. كمان فيه وضع بحث احترافي بيديك إجابات أعمق وأدق، "
+              "وليك عدد محدود منه كل يوم ببلاش. الواجهة بسيطة جدًا: صندوق "
+              "بحث واحد، بتكتب سؤالك وتدوس إنتر، والإجابة بتظهر قدامك في "
+              "ثواني. وتقدر كمان تسأل أسئلة متابعة، يعني تكمل الحوار مع "
+              "الأداة زي ما بتكلم شخص فاهم، وهي فاكرة سياق الكلام. ده "
+              "بيخلي البحث نفسه أسرع وأمتع. ولو بتجهز محتوى أو مقال أو حتى "
+              "سكربت فيديو، بيربليكسيتي هتوفر لك وقت كبير جدًا في جمع "
+              "المعلومات. جربها بنفسك النهاردة، اسألها عن أي موضوع يهمك، "
+              "وشوف الفرق بينها وبين البحث العادي. ومتنساش تشترك في القناة "
+              "عشان يوصلك شرح كل أداة مجانية جديدة."
+          )
+          print(f"LONG text words: {len(long_text.split())}")
+          for label, text in [("SHORT", short), ("LONG", long_text)]:
+              try:
+                  dur = p.tts_section(key, text, "Charon", f"/tmp/diag-{label}.mp3")
+                  print(f"{label}: OK, duration {dur:.1f}s")
+              except Exception as e:
+                  print(f"{label}: FAILED: {e}")
+                  traceback.print_exc()
+          PYEOF
+
+      - name: Upload diagnostic MP3s
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tts-diagnostic
+          path: /tmp/diag-*.mp3
+          retention-days: 3
+          if-no-files-found: warn
