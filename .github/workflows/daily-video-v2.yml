@@ -35,7 +35,7 @@ on:
       voice:
         description: "صوت التعليق (Gemini TTS)"
         required: false
-        default: "Charon"
+        default: "charon"
         type: string
 
 permissions:
