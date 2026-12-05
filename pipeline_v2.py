@@ -61,9 +61,9 @@ PIXABAY_URL = "https://pixabay.com/api/videos/"
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 YOUTUBE_CATEGORY_EDUCATION = "27"
 
-# السكربت الطويل: الهدف 1200-1500 كلمة (8-12 دقيقة عند القراءة)
-TARGET_WORDS_MIN = 1100
-TARGET_WORDS_MAX = 1700
+# السكربت الطويل: الهدف 1200-1400 كلمة (8-12 دقيقة عند القراءة)
+TARGET_WORDS_MIN = 1000
+TARGET_WORDS_MAX = 1500
 XFADE_SECONDS = 1.0       # مدة الانتقال الانسيابي بين مقطعين
 CLIP_TARGET_SECONDS = 40  # مقطع خلفية جديد كل ~40 ثانية
 
@@ -154,6 +154,8 @@ def gemini_generate(api_key, prompt, temperature, max_tokens, retries=3):
         "generationConfig": {
             "temperature": temperature,
             "maxOutputTokens": max_tokens,
+            # بيجبر جيميناي يرد JSON صالح (مش نص حر) — بيقلل أخطاء الفك
+            "responseMimeType": "application/json",
         },
     }
     last_err = None
@@ -203,7 +205,7 @@ def parse_gemini_json(text, required_fields):
 def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
     """جيميناي يختار أداة مختلفة عن البارح ويكتب سكربت طويل منظم (JSON).
 
-    السكربت 5 أقسام، حوالي 1200-1500 كلمة (8-12 دقيقة عند القراءة).
+    السكربت 5 أقسام، حوالي 1200-1400 كلمة (8-12 دقيقة عند القراءة).
     """
     tool_list = ", ".join(tools)
     tool_instruction = (
@@ -216,7 +218,7 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         "ومواقع مجانية، باللهجة المصرية، من غير ظهور أي شخص. "
         f"{tool_instruction} القائمة: {tool_list}. "
         "اكتب سكربت فيديو طويل (8-12 دقيقة عند القراءة بصوت عادي، حوالي "
-        "1200-1500 كلمة) باللهجة المصرية، منظم في 5 أقسام. رد بـ JSON فقط، "
+        "1200-1400 كلمة) باللهجة المصرية، منظم في 5 أقسام. رد بـ JSON فقط، "
         "من غير أي نص زيادة، بهذا الشكل بالظبط: {\"tool_name\": \"اسم الأداة "
         "بالإنجليزي\", \"tool_url\": \"رابط الأداة\", \"tool_name_ar\": \"اسم "
         "الأداة مكتوب بالحروف العربية عشان يتنطق صح في التعليق الصوتي، "
@@ -224,47 +226,58 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         "[{\"heading\": \"عنوان قصير للقسم\", \"text\": \"نص القسم\", "
         "\"search_keywords\": \"كلمات بحث إنجليزية قصيرة لفيديو خلفية مناسب "
         "للقسم\"}]}. الأقسام الخمسة بالترتيب: "
-        "1) hook (70-90 كلمة): خطاف قوي في أول 5 ثواني — حقيقة مفاجئة أو "
+        "1) hook (80-100 كلمة): خطاف قوي في أول 5 ثواني — حقيقة مفاجئة أو "
         "مشكلة مؤلمة الأداة بتحلها، وقول للمشاهد هيتعلم إيه في الفيديو. "
-        "2) what-it-does (280-330 كلمة): الأداة دي إيه وبتعمل إيه، وأحسن "
+        "2) what-it-does (300-350 كلمة): الأداة دي إيه وبتعمل إيه، وأحسن "
         "مميزاتها المجانية، ومين اللي تنفعه. "
-        "3) how-to-use (300-350 كلمة): إزاي تستخدمها خطوة بخطوة بالترتيب، "
+        "3) how-to-use (320-370 كلمة): إزاي تستخدمها خطوة بخطوة بالترتيب، "
         "بأفعال واضحة المشاهد يقدر ينفذها. "
-        "4) how-to-earn (300-350 كلمة): طرق واقعية تكسب بيها فلوس بالأداة "
+        "4) how-to-earn (320-370 كلمة): طرق واقعية تكسب بيها فلوس بالأداة "
         "دي، بأمثلة عملية وأرقام واقعية حيث أمكن، من غير مبالغة ولا وعود "
         "كاذبة. "
-        "5) closing (70-90 كلمة): ملخص سريع في سطرين + دعوة للاشتراك "
+        "5) closing (80-100 كلمة): ملخص سريع في سطرين + دعوة للاشتراك "
         "ومتابعة القناة. "
         "قواعد: لهجة مصرية طبيعية كأنك بتتكلم مع صاحبك؛ اكتب أسماء الأدوات "
         "والمصطلحات الإنجليزية بالحروف العربية داخل النص المنطوق عشان "
         "النطق يطلع صح؛ من غير إيموجي؛ من غير ماركداون."
     )
+    retry_note = ""
     for attempt in range(1, 4):
-        text = gemini_generate(api_key, prompt, temperature=0.8,
-                               max_tokens=6000)
+        text = gemini_generate(api_key, prompt + retry_note,
+                               temperature=0.8, max_tokens=6000)
         try:
             data = parse_gemini_json(
                 text, ["tool_name", "sections"])
         except PipelineError as e:
             log.warning("Gemini reply was not valid JSON (%s), retrying...", e)
+            retry_note = (" ملحوظة مهمة: ردك السابق لم يكن JSON صالحًا. "
+                          "رد بـ JSON فقط من غير أي نص قبل أو بعد الأقواس.")
             continue
         tool = data["tool_name"].strip()
         if not force_tool and tool == last_tool:
             log.warning("Gemini picked yesterday's tool (%s), retrying...", tool)
+            retry_note = (f" ملحوظة مهمة: الأداة {tool} كانت أداة البارح، "
+                          "ممنوع تختارها. اختر أداة مختلفة من القائمة.")
             continue
         if tool not in tools:
             log.warning("Gemini picked '%s' (not in the 30-tool list), "
                         "retrying...", tool)
+            retry_note = (f" ملحوظة مهمة: الأداة {tool} مش في القائمة. "
+                          "اختر أداة موجودة في القائمة بالظبط.")
             continue
         sections = data.get("sections") or []
         if len(sections) < 4:
             log.warning("Only %d sections (need 4-5), retrying...",
                         len(sections))
+            retry_note = (" ملحوظة مهمة: ردك السابق كان فيه أقسام أقل من "
+                          "المطلوب. اكتب الأقسام الخمسة كلها.")
             continue
         bad = [s for s in sections
                if not s.get("text") or not s.get("heading")]
         if bad:
             log.warning("Some sections lack text/heading, retrying...")
+            retry_note = (" ملحوظة مهمة: بعض الأقسام في ردك السابق كانت "
+                          "ناقصة نص أو عنوان. املأ كل قسم بنص وعنوان.")
             continue
         words = sum(len(s["text"].split()) for s in sections)
         log.info("Tool picked: %s (script %d words, %d sections)",
@@ -272,6 +285,11 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         if not TARGET_WORDS_MIN <= words <= TARGET_WORDS_MAX:
             log.warning("Script is %d words (target %d-%d), retrying...",
                         words, TARGET_WORDS_MIN, TARGET_WORDS_MAX)
+            retry_note = (f" ملحوظة مهمة: سكربتك السابق كان {words} كلمة، "
+                          f"والمطلوب بين {TARGET_WORDS_MIN} و"
+                          f"{TARGET_WORDS_MAX} كلمة. "
+                          f"{'اختصر السكربت' if words > TARGET_WORDS_MAX else 'طوّل السكربت'} "
+                          "عشان يوصل للمدى المطلوب.")
             continue
         return data
     raise PipelineError(
