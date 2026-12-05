@@ -239,10 +239,11 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         "ومتابعة القناة. "
         "قواعد: لهجة مصرية طبيعية كأنك بتتكلم مع صاحبك؛ اكتب أسماء الأدوات "
         "والمصطلحات الإنجليزية بالحروف العربية داخل النص المنطوق عشان "
-        "النطق يطلع صح؛ من غير إيموجي؛ من غير ماركداون."
+        "النطق يطلع صح؛ التزم بعدد الكلمات المطلوب في كل قسم — لا تكتب أي "
+        "قسم أقصر من الحد الأدنى المكتوب جنبه؛ من غير إيموجي؛ من غير ماركداون."
     )
     retry_note = ""
-    for attempt in range(1, 4):
+    for attempt in range(1, 6):
         text = gemini_generate(api_key, prompt + retry_note,
                                temperature=0.8, max_tokens=6000)
         try:
@@ -260,8 +261,8 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
                           "ممنوع تختارها. اختر أداة مختلفة من القائمة.")
             continue
         if tool not in tools:
-            log.warning("Gemini picked '%s' (not in the 30-tool list), "
-                        "retrying...", tool)
+            log.warning("Gemini picked '%s' (not in the %d-tool list), "
+                        "retrying...", tool, len(tools))
             retry_note = (f" ملحوظة مهمة: الأداة {tool} مش في القائمة. "
                           "اختر أداة موجودة في القائمة بالظبط.")
             continue
@@ -285,6 +286,11 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         if not TARGET_WORDS_MIN <= words <= TARGET_WORDS_MAX:
             log.warning("Script is %d words (target %d-%d), retrying...",
                         words, TARGET_WORDS_MIN, TARGET_WORDS_MAX)
+            # محاولة إصلاح بدل ما نرمي السكربت ونبدأ من الصفر: نطلب من
+            # جيميناي يطوّل/يقصّر نفس السكربت لحد المدى المطلوب.
+            repaired = try_repair_script(api_key, data, words)
+            if repaired is not None:
+                return repaired
             retry_note = (f" ملحوظة مهمة: سكربتك السابق كان {words} كلمة، "
                           f"والمطلوب بين {TARGET_WORDS_MIN} و"
                           f"{TARGET_WORDS_MAX} كلمة. "
@@ -294,7 +300,49 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         return data
     raise PipelineError(
         "Gemini kept returning an invalid or out-of-range script "
-        "after 3 attempts.")
+        "after 5 attempts.")
+
+
+def try_repair_script(api_key, data, words):
+    """يطلب من جيميناي يطوّل/يقصّر سكربت موجود بدل ما نبدأ من الصفر.
+
+    يرجع السكربت المُصلح لو بقى صالحًا وفي المدى، وإلا None.
+    """
+    direction = "طوّل" if words < TARGET_WORDS_MIN else "اختصر"
+    prompt = (
+        f"السكربت ده {words} كلمة، والمطلوب بين {TARGET_WORDS_MIN} و"
+        f"{TARGET_WORDS_MAX} كلمة. {direction} نفس السكربت (نفس الأداة ونفس "
+        "عناوين الأقسام ونفس الأفكار) لحد ما يوصل للمدى المطلوب: كل قسم "
+        "hook بين 80-100 كلمة، what-it-does بين 300-350، how-to-use بين "
+        "320-370، how-to-earn بين 320-370، closing بين 80-100. رد بـ JSON "
+        "فقط بنفس الشكل بالظبط، من غير أي نص زيادة. السكربت الحالي:\n"
+        + json.dumps(data, ensure_ascii=False)
+    )
+    try:
+        text = gemini_generate(api_key, prompt, temperature=0.7,
+                               max_tokens=6000)
+        fixed = parse_gemini_json(text, ["tool_name", "sections"])
+    except PipelineError as e:
+        log.warning("Script repair failed (%s), will retry fresh...", e)
+        return None
+    if fixed.get("tool_name", "").strip() != data["tool_name"].strip():
+        log.warning("Repair changed the tool, discarding repair...")
+        return None
+    sections = fixed.get("sections") or []
+    if len(sections) < 4:
+        log.warning("Repair returned only %d sections, discarding...",
+                    len(sections))
+        return None
+    if any(not s.get("text") or not s.get("heading") for s in sections):
+        log.warning("Repair left empty sections, discarding...")
+        return None
+    fixed_words = sum(len(s["text"].split()) for s in sections)
+    if not TARGET_WORDS_MIN <= fixed_words <= TARGET_WORDS_MAX:
+        log.warning("Repair still %d words (target %d-%d), discarding...",
+                    fixed_words, TARGET_WORDS_MIN, TARGET_WORDS_MAX)
+        return None
+    log.info("Script repaired: %d words (was %d)", fixed_words, words)
+    return fixed
 
 
 def write_metadata(api_key, tool_name, tool_url, script_text):
