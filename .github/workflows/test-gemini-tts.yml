@@ -5,6 +5,9 @@ jobs:
   test-tts:
     runs-on: ubuntu-latest
     steps:
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Test 3 voices on one Egyptian-Arabic sentence
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -30,6 +33,7 @@ jobs:
                       data = json.load(r)
                   part = data["candidates"][0]["content"]["parts"][0]
                   raw = base64.b64decode(part["inlineData"]["data"])
+                  print(f"{voice}: API OK, {len(raw)} bytes PCM")
                   open(f"/tmp/{voice}.pcm", "wb").write(raw)
                   subprocess.run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1",
                                   "-i", f"/tmp/{voice}.pcm", f"tts-{voice}.mp3"],
