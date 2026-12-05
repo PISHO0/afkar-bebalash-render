@@ -107,6 +107,17 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Upload per-section voice files (partial progress)
+        # لو التشغيلة فشلت بعد ما بعض الأقسام اتحولت لصوت، نحتفظ بيهم
+        # بدل ما يضيعوا مع الـ runner.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-sections-v2
+          path: voice-sec*.mp3
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Upload metadata (title, tool, YouTube link)
         if: always()
         uses: actions/upload-artifact@v4
