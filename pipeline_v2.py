@@ -56,13 +56,13 @@ TTS_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/models/"
     f"{TTS_MODEL}:generateContent"
 )
-TTS_VOICE = "Charon"  # صوت التعليق — يتغير من هنا بس
+TTS_VOICE = "charon"  # صوت التعليق — يتغير من هنا بس (بحروف صغيرة زي ما جوجل بتكتبه)
 PIXABAY_URL = "https://pixabay.com/api/videos/"
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 YOUTUBE_CATEGORY_EDUCATION = "27"
 
 # السكربت الطويل: الهدف 1200-1400 كلمة (8-12 دقيقة عند القراءة)
-TARGET_WORDS_MIN = 1000
+TARGET_WORDS_MIN = 900
 TARGET_WORDS_MAX = 1500
 XFADE_SECONDS = 1.0       # مدة الانتقال الانسيابي بين مقطعين
 CLIP_TARGET_SECONDS = 40  # مقطع خلفية جديد كل ~40 ثانية
@@ -374,7 +374,10 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
     """يحوّل نص قسم واحد لصوت MP3 بـ Gemini TTS، ويرجع مدته بالثواني.
 
     لو فشل بعد المحاولات، بيرمي PipelineError — مفيش فيديو صامت أبداً.
+    ملحوظة: أسماء أصوات جوجل بحروف صغيرة (charon مش Charon)، والـ API
+    بيرفض الاسم بحرف كبير أحيانًا — فبنحوّل الاسم لحروف صغيرة هنا دايمًا.
     """
+    voice = voice.strip().lower()
     body = json.dumps({
         "contents": [{"parts": [{"text": text}]}],
         "generationConfig": {
