@@ -376,8 +376,10 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
     لو فشل بعد المحاولات، بيرمي PipelineError — مفيش فيديو صامت أبداً.
     ملحوظة: أسماء أصوات جوجل بحروف صغيرة (charon مش Charon)، والـ API
     بيرفض الاسم بحرف كبير أحيانًا — فبنحوّل الاسم لحروف صغيرة هنا دايمًا.
+    وبنشيل أي علامات تنصيص محيطة بالاسم لو وصلت من سطر الأوامر (كانت
+    بتتبعت لجوجل حرفيًا وبتترفض رغم إن الاسم نفسه مسموح به).
     """
-    voice = voice.strip().lower()
+    voice = voice.strip().strip('"').strip("'").strip().lower()
     body = json.dumps({
         "contents": [{"parts": [{"text": text}]}],
         "generationConfig": {
