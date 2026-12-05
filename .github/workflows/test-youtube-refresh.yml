@@ -13,6 +13,7 @@ jobs:
         run: |
           HTTP_CODE=$(curl -s -o /tmp/token_resp.json -w "%{http_code}" -X POST https://oauth2.googleapis.com/token -d "client_id=$YOUTUBE_CLIENT_ID" -d "client_secret=$YOUTUBE_CLIENT_SECRET" -d "refresh_token=$YOUTUBE_REFRESH_TOKEN" -d "grant_type=refresh_token")
           echo "HTTP status: $HTTP_CODE"
+          echo "Saved lengths: client_id=${#YOUTUBE_CLIENT_ID} secret=${#YOUTUBE_CLIENT_SECRET} token=${#YOUTUBE_REFRESH_TOKEN}"
           if [ "$HTTP_CODE" != "200" ]; then
             echo "Error response:"
             cat /tmp/token_resp.json
