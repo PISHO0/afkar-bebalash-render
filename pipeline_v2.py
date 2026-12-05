@@ -15,13 +15,17 @@ pipeline_v2.py — مصنع فيديوهات "أفكار ببلاش" النسخ�
   - عنوان القسم بيظهر على الشاشة في بداية كل قسم.
 
 الخطوات:
-  1. جيميناي يختار أداة مختلفة عن البارح ويكتب سكربت طويل منظم (JSON).
+  1. جيميناي يختار أداة مختلفة عن البارح ويكتب سكربت طويل منظم (JSON)،
+     ومعاه رابط الموقع الرسمي للأداة (tool_url).
   2. Gemini TTS يحوّل كل قسم لصوت (MP3) ويقيس مدته الفعلية.
   3. Pixabay يجيب مقاطع خلفية مناسبة لكل قسم.
-  4. يبني ملف ترجمة ASS (عنوان الأداة + عنوان كل قسم + كلام السكربت)
+  4. لقطات شاشة حقيقية من موقع الأداة نفسه (Chrome headless) بتتحول
+     لمقاطع زوم بطيء وتتداخل مع مقاطع Pixabay في أول قسمين — ولو فشلت
+     لأي سبب (مفيش Chrome، الموقع مردّش) الفيديو بيكمل بـ Pixabay بس.
+  5. يبني ملف ترجمة ASS (عنوان الأداة + عنوان كل قسم + كلام السكربت)
      بمواقيت مبنية على مدة الصوت الفعلية.
-  5. ffmpeg يركّب الفيديو: xfade بين المقاطع + الترجمة + الصوت.
-  6. جيميناي يكتب عنوان ووصف وتاجات، والرفع على يوتيوب Private بس.
+  6. ffmpeg يركّب الفيديو: xfade بين المقاطع + الترجمة + الصوت.
+  7. جيميناي يكتب عنوان ووصف وتاجات، والرفع على يوتيوب Private بس.
 
 المفاتيح المطلوبة كمتغيرات بيئة (GitHub Secrets):
   GEMINI_API_KEY, PIXABAY_API_KEY,
@@ -36,6 +40,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -67,6 +72,13 @@ TARGET_WORDS_MAX = 1500
 XFADE_SECONDS = 1.0       # مدة الانتقال الانسيابي بين مقطعين
 CLIP_TARGET_SECONDS = 40  # مقطع خلفية جديد كل ~40 ثانية
 
+# لقطات شاشة موقع الأداة: Chrome مثبت مسبقاً على runners بتاعة
+# ubuntu-latest، فمفيش حاجة بتتثبت. اللقطات تحسين مش شرط — أي فشل
+# فيها بيتسجل تحذير والتشغيلة بتكمل بـ Pixabay بس.
+CHROME_CANDIDATES = ["google-chrome", "google-chrome-stable",
+                     "chromium", "chromium-browser"]
+SCREENSHOT_TIMEOUT = 90  # ثواني كحد أقصى لكل لقطة
+
 FALLBACK_TOOLS = [
     "Google Flow", "ChatGPT free", "Gemini", "Canva free", "CapCut",
     "Leonardo AI free", "Gamma", "Notion free", "Trello free", "Google Docs",
@@ -81,6 +93,7 @@ WORKDIR = os.path.dirname(os.path.abspath(__file__))
 TOOLS_FILE = os.path.join(WORKDIR, "tools-list.md")
 LAST_TOOL_FILE = os.path.join(WORKDIR, "last-tool-v2.txt")
 CLIPS_DIR = os.path.join(WORKDIR, "clips")
+SCREENSHOTS_DIR = os.path.join(WORKDIR, "shots")
 VOICEOVER_FILE = os.path.join(WORKDIR, "voiceover.mp3")
 SUBTITLES_FILE = os.path.join(WORKDIR, "subtitles-v2.ass")
 VIDEO_FILE = os.path.join(WORKDIR, "video.mp4")
@@ -220,7 +233,9 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         "اكتب سكربت فيديو طويل (8-12 دقيقة عند القراءة بصوت عادي، حوالي "
         "1200-1400 كلمة) باللهجة المصرية، منظم في 5 أقسام. رد بـ JSON فقط، "
         "من غير أي نص زيادة، بهذا الشكل بالظبط: {\"tool_name\": \"اسم الأداة "
-        "بالإنجليزي\", \"tool_url\": \"رابط الأداة\", \"tool_name_ar\": \"اسم "
+        "بالإنجليزي\", \"tool_url\": \"الرابط الرسمي لموقع الأداة على "
+        "الإنترنت، لازم يبدأ بـ https://، مثلاً https://gamma.app/\", "
+        "\"tool_name_ar\": \"اسم "
         "الأداة مكتوب بالحروف العربية عشان يتنطق صح في التعليق الصوتي، "
         "مثلاً Gamma = جاما و ChatGPT = تشات جي بي تي\", \"sections\": "
         "[{\"heading\": \"عنوان قصير للقسم\", \"text\": \"نص القسم\", "
@@ -240,7 +255,8 @@ def pick_tool_and_long_script(api_key, tools, last_tool, force_tool=None):
         "قواعد: لهجة مصرية طبيعية كأنك بتتكلم مع صاحبك؛ اكتب أسماء الأدوات "
         "والمصطلحات الإنجليزية بالحروف العربية داخل النص المنطوق عشان "
         "النطق يطلع صح؛ التزم بعدد الكلمات المطلوب في كل قسم — لا تكتب أي "
-        "قسم أقصر من الحد الأدنى المكتوب جنبه؛ من غير إيموجي؛ من غير ماركداون."
+        "قسم أقصر من الحد الأدنى المكتوب جنبه؛ رابط الأداة لازم يكون رابط "
+        "الموقع الرسمي نفسه ويبدأ بـ https://؛ من غير إيموجي؛ من غير ماركداون."
     )
     retry_note = ""
     for attempt in range(1, 6):
@@ -566,6 +582,221 @@ def download_file(url, dest, timeout=180):
 
 
 # ---------------------------------------------------------------------------
+# 3b) لقطات شاشة حقيقية من موقع الأداة — الأداة نفسها على الشاشة
+# ---------------------------------------------------------------------------
+# القاعدة الذهبية هنا: اللقطات تحسين، مش شرط. أي حاجة تفشل (مفيش Chrome،
+# رابط مش صالح، الموقع مردّش، الصورة طلعت فاضية) بتتسجل تحذير والتشغيلة
+# بتكمل بـ Pixabay بس — مفيش PipelineError بيطلع من السكشن ده أبداً.
+
+def validate_tool_url(url):
+    """يفحص رابط الأداة اللي جاي من JSON السكربت. يرجع الرابط لو صالح
+    للاستخدام (https:// + دومين فيه نقطة)، وإلا None — وساعتها مفيش
+    لقطات، Pixabay بس."""
+    if not isinstance(url, str):
+        return None
+    url = url.strip()
+    if not url.startswith("https://"):
+        return None
+    host = url[len("https://"):].split("/")[0].split(":")[0]
+    if "." not in host or len(host) < 4:
+        return None
+    return url
+
+
+def find_chrome_binary():
+    """يلاقي Chrome على الـ runner (مثبت مسبقاً في ubuntu-latest).
+    ممكن يتجاوز بمتغير البيئة CHROME_BIN (مفيد للتجربة)."""
+    override = os.environ.get("CHROME_BIN", "").strip()
+    if override:
+        return override
+    for name in CHROME_CANDIDATES:
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
+def _valid_png(path, min_bytes=5000):
+    """PNG حقيقي مش ملف فاضي أو ناتج فاشل (بصمة PNG + حجم معقول)."""
+    try:
+        if not os.path.exists(path) or os.path.getsize(path) < min_bytes:
+            return False
+        with open(path, "rb") as f:
+            return f.read(8) == b"\x89PNG\r\n\x1a\n"
+    except OSError:
+        return False
+
+
+def _chrome_shot(chrome, url, out_png, width, height):
+    """لقطة واحدة بـ headless Chrome. ترجع True لو طلع PNG صالح."""
+    cmd = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox",
+           "--disable-dev-shm-usage", "--hide-scrollbars",
+           "--force-device-scale-factor=1",
+           f"--window-size={width},{height}",
+           f"--screenshot={out_png}",
+           "--virtual-time-budget=15000",
+           "--timeout=60000", url]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                timeout=SCREENSHOT_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log.warning("Chrome screenshot failed (%s): %s", out_png, e)
+        return False
+    if result.returncode != 0:
+        log.warning("Chrome screenshot exit %d: %s", result.returncode,
+                    (result.stderr or "")[:300])
+    return _valid_png(out_png)
+
+
+def _crop_band(src_png, out_png, y_offset):
+    """يقص شريط 1920x1080 من لقطة طويلة عند الارتفاع y_offset."""
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-i", src_png, "-vf",
+         f"crop=1920:1080:0:{y_offset}", out_png],
+        capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        log.warning("Crop failed for %s: %s", out_png, result.stderr[-200:])
+        return False
+    return _valid_png(out_png)
+
+
+def capture_tool_screenshots(tool_url, out_dir):
+    """يلتقط لقطتين من موقع الأداة الحقيقي: لقطة الشاشة العادية
+    (1920x1080) + لقطة طويلة (1920x4000) بيتقص منها مشهد تاني تحت
+    (أول 1080 بكسل بعد الشاشة الأولى). بيرجع قائمة صور (0 أو 1 أو 2) —
+    وأي فشل بيرجع [] بهدوء، من غير ما يوقف التشغيلة."""
+    if not tool_url:
+        return []
+    chrome = find_chrome_binary()
+    if not chrome:
+        log.warning("No Chrome binary found — skipping tool screenshots.")
+        return []
+    os.makedirs(out_dir, exist_ok=True)
+    top_png = os.path.join(out_dir, "shot-top.png")
+    tall_png = os.path.join(out_dir, "shot-tall.png")
+    log.info("Capturing tool screenshots: %s", tool_url)
+    got_top = _chrome_shot(chrome, tool_url, top_png, 1920, 1080)
+    got_tall = _chrome_shot(chrome, tool_url, tall_png, 1920, 4000)
+    views = []
+    if got_top:
+        views.append(top_png)
+    elif got_tall:
+        # اللقطة العادية فشلت — خد أول 1080 بكسل من اللقطة الطويلة
+        band0 = os.path.join(out_dir, "shot-band0.png")
+        if _crop_band(tall_png, band0, 0):
+            views.append(band0)
+    if got_tall:
+        band1 = os.path.join(out_dir, "shot-band1.png")
+        if _crop_band(tall_png, band1, 1080):
+            views.append(band1)
+    if not views:
+        log.warning("Tool screenshots failed — continuing with Pixabay only.")
+    else:
+        log.info("Tool screenshots captured: %d view(s)", len(views))
+    return views
+
+
+def screenshot_to_segment(image_path, out_mp4, duration):
+    """يحوّل لقطة PNG لمقطع فيديو بزوم بطيء (Ken Burns) على مدة duration.
+    الزوم من 1.00 لـ 1.12 على طول المقطع، والمقطع بيطلع أطول بثانية
+    من المطلوب عشان الـ render يقطعه قبل ما يعيد من الأول. بيرمي
+    PipelineError لو فشل — المتصل بيتعامل معاه (بيتخطى اللقطة دي)."""
+    frames = max(30, int(round((duration + 1.0) * 30)))
+    inc = 0.12 / frames
+    vf = ("zoompan=z='min(zoom+{:.6f},1.12)':x='iw/2-(iw/zoom/2)':"
+          "y='ih/2-(ih/zoom/2)':d={:d}:s=1920x1080:fps=30".format(inc, frames))
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-framerate", "30", "-i", image_path,
+         "-vf", vf, "-frames:v", str(frames),
+         "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+         "-pix_fmt", "yuv420p", out_mp4],
+        capture_output=True, text=True, timeout=600)
+    if result.returncode != 0:
+        raise PipelineError("Screenshot zoompan failed for "
+                            f"{image_path}: {result.stderr[-500:]}")
+    dur = ffprobe_duration(out_mp4)
+    log.info("Screenshot segment: %s (%.1fs)", out_mp4, dur)
+    return dur
+
+
+def interleave_screenshot_segments(clip_files, shot_images, durations, total):
+    """يدخل مقاطع لقطات الشاشة في تسلسل المقاطع: مقطع اللقطة الأول في
+    بداية قسم 'الأداة بتعمل إيه' (القسم 2) والتاني في بداية قسم 'إزاي
+    تستخدمها' (القسم 3) — أول قسمين بيتكلموا عن الأداة نفسها على
+    الشاشة. لو مفيش لقطات، أو أي حاجة فشلت، بيرجع قائمة المقاطع
+    زي ما هي بالظبط."""
+    if not shot_images:
+        return clip_files
+    try:
+        n_pix = len(clip_files)
+        n_final = n_pix + len(shot_images)
+        if n_final == 0:
+            return clip_files
+        seg = ((total + (n_final - 1) * XFADE_SECONDS) / n_final
+               if n_final > 1 else total)
+        # مقاطع الزوم من اللقطات (كل لقطة فاشلة بتتخطى لوحدها)
+        segments = []
+        for i, img in enumerate(shot_images):
+            out = os.path.join(WORKDIR, f"shot-seg{i}.mp4")
+            try:
+                screenshot_to_segment(img, out, seg)
+                segments.append(out)
+            except Exception as e:
+                log.warning("Screenshot segment failed, skipping: %s", e)
+        if not segments:
+            return clip_files
+        # أماكن الإدخال: بداية القسمين 2 و3 (index 1 و2) حسب مواقيت الصوت
+        starts = []
+        t = 0.0
+        for sec_dur in durations:
+            starts.append(t)
+            t += sec_dur
+        seg0 = ((total + (n_pix - 1) * XFADE_SECONDS) / n_pix
+                if n_pix > 1 else total)
+        targets = []
+        for si in (1, 2):
+            if si < len(starts):
+                idx = int(starts[si] / seg0) if seg0 > 0 else 0
+                targets.append(min(max(idx, 0), n_pix))
+        targets = sorted(set(targets))
+        result = list(clip_files)
+        offset = 0
+        for j, seg_path in enumerate(segments):
+            pos = targets[j] + offset if j < len(targets) else len(result)
+            pos = min(max(pos, 0), len(result))
+            result.insert(pos, seg_path)
+            offset += 1
+        log.info("Interleaved %d screenshot segment(s) at positions %s",
+                 len(segments), targets[:len(segments)])
+        return result
+    except Exception as e:
+        log.warning("Screenshot interleave failed, using Pixabay only: %s", e)
+        return clip_files
+
+
+def make_fake_screenshots(out_dir):
+    """لقطات وهمية للـ dry-run (من غير نت): صورتين 1920x1080 بألوان
+    مختلفة عشان نختبر نفس مسار اللقطات والمقاطع."""
+    os.makedirs(out_dir, exist_ok=True)
+    fake = []
+    for i, color in enumerate(["0xffffff", "0xe8f0fe"]):
+        p = os.path.join(out_dir, f"fake-shot{i}.png")
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi", "-i",
+             f"color=c={color}:s=1920x1080:d=1",
+             "-vf", "format=yuv420p,"
+                    "drawbox=x=200:y=200:w=1520:h=200:color=0x1a73e8:t=fill,"
+                    "drawbox=x=200:y=500:w=1000:h=80:color=0x333333:t=fill",
+             "-frames:v", "1", p],
+            capture_output=True, text=True, timeout=60)
+        if result.returncode == 0 and _valid_png(p):
+            fake.append(p)
+        else:
+            log.warning("Fake screenshot %d failed, skipping", i)
+    return fake
+
+
+# ---------------------------------------------------------------------------
 # 4) الترجمة ASS — مواقيت مبنية على مدة الصوت الفعلية
 # ---------------------------------------------------------------------------
 
@@ -850,6 +1081,8 @@ def main():
             if result.returncode != 0:
                 raise PipelineError("Dry-run clip failed: " + result.stderr[-500:])
             clip_files.append(p)
+        # لقطات شاشة وهمية (من غير نت) عشان نختبر نفس مسار المقاطع
+        shot_images = make_fake_screenshots(SCREENSHOTS_DIR)
     else:
         if not gemini_key:
             raise PipelineError("Missing secret GEMINI_API_KEY.")
@@ -858,6 +1091,12 @@ def main():
         picked = pick_tool_and_long_script(gemini_key, tools, last_tool,
                                            force_tool=args.force_tool)
         sections = picked["sections"]
+        # لقطات شاشة حقيقية من موقع الأداة نفسه (فشلها لا يوقف التشغيلة)
+        tool_url = validate_tool_url(picked.get("tool_url"))
+        shot_images = (capture_tool_screenshots(tool_url, SCREENSHOTS_DIR)
+                       if tool_url else [])
+        if not tool_url:
+            log.info("No valid tool_url — skipping tool screenshots.")
         # التعليق الصوتي فقرة فقرة
         durations, total = build_voiceover(gemini_key, sections, args.voice)
         # مقاطع الخلفية
@@ -885,6 +1124,10 @@ def main():
     if args.dry_run:
         durations = [8.0, 10.0, 8.0]
         total = sum(durations)
+    # لقطات الشاشة بتتداخل مع مقاطع الخلفية (لو مفيش لقطات، مفيش أي تغيير)
+    if shot_images:
+        clip_files = interleave_screenshot_segments(clip_files, shot_images,
+                                                    durations, total)
     ass_text, total_duration = build_subtitles(picked["tool_name"], sections,
                                                durations)
     with open(SUBTITLES_FILE, "w", encoding="utf-8") as f:
@@ -905,6 +1148,7 @@ def main():
     metadata = {
         "tool_name": picked["tool_name"],
         "tool_url": picked.get("tool_url", ""),
+        "tool_screenshots": len(shot_images),
         "title": meta["title"],
         "description": meta["description"],
         "tags": meta["tags"],
