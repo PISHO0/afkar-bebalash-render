@@ -73,7 +73,7 @@ FALLBACK_TOOLS = [
     "Google Sheets", "Pixabay", "Pexels", "Remove.bg", "ElevenLabs free",
     "Clipchamp", "Photopea", "Figma free", "Mailchimp free", "Google Forms",
     "Calendly free", "Buffer free", "Grammarly free", "DeepL free",
-    "Perplexity free", "Claude free", "Ideogram free", "Runway free",
+    "Perplexity", "Claude free", "Ideogram free", "Runway free",
     "HeyGen free", "Opus Clip free",
 ]
 
@@ -395,6 +395,11 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
                 log.warning("TTS rate-limited (429), waiting %ds", wait)
                 time.sleep(wait)
                 continue
+            if not resp.ok:
+                # جوجل بيرجع سبب الخطأ في جسم الرد — لازم يتسجل عشان نعرف
+                # الغلط الحقيقي بدل "400 Bad Request" بس.
+                log.warning("TTS HTTP %d: %s",
+                            resp.status_code, resp.text[:800])
             resp.raise_for_status()
             data = resp.json()
             part = data["candidates"][0]["content"]["parts"][0]
