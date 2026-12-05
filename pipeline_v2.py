@@ -370,7 +370,27 @@ def write_metadata(api_key, tool_name, tool_url, script_text):
 # 2) Gemini TTS — تعليق صوتي فقرة فقرة
 # ---------------------------------------------------------------------------
 
-def tts_section(api_key, text, voice, out_mp3, retries=2):
+# إصلاحات نطق: كلمات جيميناي TTS بينطقها غلط — بنبعتها للصوت بالتشكيل
+# الكامل عشان ينطقها صح. ده بيأثر على الصوت بس، مش على السكربت ولا
+# على الترجمة المحروقة في الفيديو (بتفضل من غير تشكيل).
+# القائمة بتكبر كل ما بيشوى يلاقي كلمة نطقها غلط.
+PRONUNCIATION_FIXES = {
+    "مزعجة": "مُزْعِجَة",
+    "مزعج": "مُزْعِج",
+    "الاصطناعي": "الاِصْطِنَاعِيّ",
+    "اصطناعي": "اِصْطِنَاعِيّ",
+    "الذكاء": "الذَّكَاء",
+}
+
+
+def fix_pronunciation(text):
+    """يستبدل الكلمات المعروفة بصعوبة النطق بنسختها المشكّلة."""
+    for wrong, fixed in PRONUNCIATION_FIXES.items():
+        text = text.replace(wrong, fixed)
+    return text
+
+
+def tts_section(api_key, text, voice, out_mp3, retries=3):
     """يحوّل نص قسم واحد لصوت MP3 بـ Gemini TTS، ويرجع مدته بالثواني.
 
     لو فشل بعد المحاولات، بيرمي PipelineError — مفيش فيديو صامت أبداً.
@@ -380,6 +400,7 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
     بتتبعت لجوجل حرفيًا وبتترفض رغم إن الاسم نفسه مسموح به).
     """
     voice = voice.strip().strip('"').strip("'").strip().lower()
+    text = fix_pronunciation(text)
     body = json.dumps({
         "contents": [{"parts": [{"text": text}]}],
         "generationConfig": {
@@ -396,7 +417,9 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
         try:
             resp = requests.post(TTS_URL, headers=headers, data=body, timeout=180)
             if resp.status_code == 429:
-                wait = 30 * attempt
+                # جوجل بيقيّد طلبات TTS المجانية: بعد طلبين ورا بعض بيرجع
+                # 429. نستنى مدة أطول مع كل محاولة (60ث، 120ث، 180ث).
+                wait = 60 * attempt
                 log.warning("TTS rate-limited (429), waiting %ds", wait)
                 time.sleep(wait)
                 continue
@@ -446,6 +469,14 @@ def build_voiceover(api_key, sections, voice):
         log.info("TTS section %d text repr: %r", i, sec["text"][:400])
         out = os.path.join(WORKDIR, f"voice-sec{i}.mp3")
         dur = tts_section(api_key, sec["text"], voice, out)
+        section_files.append(out)
+        durations.append(dur)
+        if i < len(sections) - 1:
+            # جوجل بيقيّد طلبات TTS المجانية (429 بعد طلبين ورا بعض
+            # بسرعة) — نستنى 65 ثانية بين كل قسم والتاني عشان ما
+            # نتخطاش الحد. 5 أقسام = ~4 دقايق انتظار إضافية.
+            log.info("Waiting 65s before next TTS section (rate-limit pacing)...")
+            time.sleep(65)
         section_files.append(out)
         durations.append(dur)
     list_path = os.path.join(WORKDIR, "voice-list.txt")
