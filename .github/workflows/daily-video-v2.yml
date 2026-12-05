@@ -79,13 +79,13 @@ jobs:
         run: |
           EXTRA_ARGS=""
           if [ -n "${{ inputs.force_tool }}" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS --force-tool \"${{ inputs.force_tool }}\""
+            EXTRA_ARGS="$EXTRA_ARGS --force-tool ${{ inputs.force_tool }}"
           fi
           if [ "${{ inputs.skip_upload }}" = "true" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --skip-upload"
           fi
           if [ -n "${{ inputs.voice }}" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS --voice \"${{ inputs.voice }}\""
+            EXTRA_ARGS="$EXTRA_ARGS --voice ${{ inputs.voice }}"
           fi
           python3 pipeline_v2.py $EXTRA_ARGS
 
