@@ -1,0 +1,150 @@
+# مصنع فيديوهات "أفكار ببلاش" — النسخة الطويلة v2 (GitHub Actions فقط)
+#
+# بيشتغل كل يوم الساعة 18:00 UTC (= 8 مساءً بتوقيت القاهرة في الشتاء،
+# و9 مساءً في الصيف). بيعمل فيديو طويل 8-12 دقيقة عن أداة مجانية مختلفة،
+# بصوت حقيقي (Gemini TTS) وانتقالات انسيابية وكتابة متظبطة على الصوت،
+# ويرفعه على يوتيوب Private. بيشوي يراجع الفيديو وينشره بنفسه.
+#
+# الملفات المطلوبة في المستودع:
+#   pipeline_v2.py, tools-list.md, last-tool-v2.txt
+#
+# الأسرار المطلوبة (Settings → Secrets and variables → Actions):
+#   GEMINI_API_KEY, PIXABAY_API_KEY,
+#   YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN
+#
+# المستودع Public = دقائق Actions مجانية غير محدودة على الـ runners العادية.
+
+name: Daily Long Video — أفكار ببلاش v2
+
+on:
+  schedule:
+    # كل يوم 18:00 UTC (= 20:00 القاهرة شتاءً / 21:00 صيفاً)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      force_tool:
+        description: "أداة معينة من القائمة (اختياري — للتجربة اليدوية)"
+        required: false
+        default: ""
+        type: string
+      skip_upload:
+        description: "يركّب الفيديو بس من غير ما يرفعه على يوتيوب"
+        required: false
+        default: false
+        type: boolean
+      voice:
+        description: "صوت التعليق (Gemini TTS)"
+        required: false
+        default: "Charon"
+        type: string
+
+permissions:
+  contents: write  # عشان نرجّع last-tool-v2.txt للـ repo بعد كل تشغيلة
+
+jobs:
+  make-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests google-api-python-client
+
+      - name: Install ffmpeg and Arabic font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          # خط عربي إضافي مضمون (Noto Naskh Arabic) — عشان الترجمة تظهر متصلة ومظبوطة
+          mkdir -p fonts
+          curl -sL -o fonts/NotoNaskhArabic.ttf \
+            "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf"
+          ls -la fonts/
+
+      - name: Run the long video factory (v2)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          EXTRA_ARGS=""
+          if [ -n "${{ inputs.force_tool }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --force-tool \"${{ inputs.force_tool }}\""
+          fi
+          if [ "${{ inputs.skip_upload }}" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --skip-upload"
+          fi
+          if [ -n "${{ inputs.voice }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --voice \"${{ inputs.voice }}\""
+          fi
+          python3 pipeline_v2.py $EXTRA_ARGS
+
+      - name: Upload rendered video artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-video-v2
+          path: video.mp4
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload voiceover artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voiceover-v2
+          path: voiceover.mp3
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload metadata (title, tool, YouTube link)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-metadata-v2
+          path: metadata.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Save last tool back to the repo
+        # عشان بكرة الفلو يختار أداة مختلفة — بيعمل commit لـ last-tool-v2.txt
+        if: success()
+        run: |
+          git config user.name "afkar-bebalash-bot"
+          git config user.email "actions@github.com"
+          git add last-tool-v2.txt
+          if git diff --cached --quiet; then
+            echo "last-tool-v2.txt did not change, nothing to commit."
+          else
+            git commit -m "Update last tool (v2): $(cat last-tool-v2.txt)"
+            git push
+          fi
+
+      - name: Job summary
+        if: always()
+        run: |
+          echo "## فيديو النهاردة الطويل 🎬" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f metadata.json ]; then
+            python3 -c "
+          import json
+          m = json.load(open('metadata.json'))
+          print(f\"- **الأداة:** {m['tool_name']}\")
+          print(f\"- **العنوان:** {m['title']}\")
+          print(f\"- **المدة:** {m['duration_seconds']} ثانية\")
+          print(f\"- **الكلمات:** {m['script_words']}\")
+          print(f\"- **الصوت:** {m['voice']}\")
+          print(f\"- **يوتيوب (Private):** {m['youtube_url'] or 'لم يُرفع (تخطّي الرفع)'}\")
+          " >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "التشغيلة فشلت قبل ما تطلع ميتاداتا — شوف اللوج فوق." >> "$GITHUB_STEP_SUMMARY"
+          fi
