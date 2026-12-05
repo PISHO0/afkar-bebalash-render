@@ -1,0 +1,81 @@
+# تشخيص خطأ TTS 400 مع سكربت حقيقي — اختبار موجّه (مش التشغيل اليومي)
+#
+# المشكلة: دالة tts_section نفسها اشتغلت في التشخيص السابق على نصوص أنا
+# كاتبها (قصيرة وطويلة)، لكنها بتفشل بـ 400 في التشغيلة الكاملة على نص
+# قسم مولّد من جيميناي. الاختبار ده بيولّد سكربت حقيقي بنفس برومبت المصنع،
+# وبيجرّب تحويل قسم الـ hook لصوت بنصه الخام، وبعدين بنسخة متنضفة
+# (من غير ماركداون وإيموجي وروابط وسطور جديدة)، وبيطبع النص نفسه
+# بـ repr عشان أي حرف غريب يبان.
+# يتشغل يدوي بس من Actions → Diagnose TTS real hook → Run workflow.
+
+name: Diagnose TTS real hook
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose-tts-hook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and ffmpeg
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Generate a real script and TTS its hook raw vs sanitized
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, sys, traceback
+          sys.path.insert(0, ".")
+          import pipeline_v2 as p
+          key = os.environ["GEMINI_API_KEY"]
+          tools = p.load_tools()
+          print(f"Loaded {len(tools)} tools")
+          data = p.pick_tool_and_long_script(key, tools, "none", force_tool="Perplexity")
+          hook = data["sections"][0]["text"]
+          print(f"TOOL: {data['tool_name']}")
+          print(f"HOOK words: {len(hook.split())}")
+          print("HOOK repr:")
+          print(repr(hook))
+
+          def sanitize(t):
+              t = re.sub(r"https?://\S+", " ", t)
+              t = re.sub(r"[*#`>|_~]", " ", t)
+              t = "".join(c for c in t if ord(c) < 0x1F600 or ord(c) > 0x1F64F)
+              t = re.sub(r"\s+", " ", t).strip()
+              return t
+
+          clean = sanitize(hook)
+          print(f"SANITIZED words: {len(clean.split())}")
+          print("SANITIZED repr:")
+          print(repr(clean[:500]))
+          for label, text in [("RAW", hook), ("SANITIZED", clean)]:
+              try:
+                  dur = p.tts_section(key, text, "charon", f"/tmp/hook-{label}.mp3")
+                  print(f"{label}: OK, duration {dur:.1f}s")
+              except Exception as e:
+                  print(f"{label}: FAILED: {e}")
+                  traceback.print_exc()
+          PYEOF
+
+      - name: Upload diagnostic MP3s
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tts-hook-diagnostic
+          path: /tmp/hook-*.mp3
+          retention-days: 3
+          if-no-files-found: warn
