@@ -119,6 +119,16 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
 
+      - name: Upload tool screenshots
+        # لقطات من موقع الأداة نفسها — عشان نراجعها بعد التشغيلة
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tool-screenshots-v2
+          path: shots/
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Upload metadata (title, tool, YouTube link)
         if: always()
         uses: actions/upload-artifact@v4
