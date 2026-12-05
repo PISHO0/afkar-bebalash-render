@@ -1,0 +1,74 @@
+# اختبار Edge TTS كبديل مجاني لجيميناي TTS — مقارنة مباشرة
+#
+# بيجرّب أصوات مايكروسوفت Edge المجانية (من غير مفتاح خالص) على نفس
+# نص الـ hook اللي Charon قراه قبل كده، عشان بيشوى يقارن الصوت
+# والنطق بنفسه. الأصوات المصرية: Shakir (راجل) وSalma (ست).
+# واختبار نص طويل (~250 كلمة) عشان نشوف لو الخدمة بتستحمل أقسام
+# السكربت الكاملة. يتشغل يدوي بس من Actions → Test Edge TTS.
+# ملحوظة: edge-tts محظور من الـ VM بتاعنا (TLS)، فالاختبار ده من
+# الـ runner هو التحقق الحقيقي — لو اشتغل هنا يبقى يشتغل في المصنع.
+
+name: Test Edge TTS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-edge-tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install edge-tts and ffmpeg
+        run: |
+          python -m pip install --upgrade pip
+          pip install edge-tts
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Generate Edge TTS samples (same hook as Charon + long text)
+        run: |
+          python3 - <<'PYEOF'
+          import asyncio, subprocess
+          import edge_tts
+          HOOK = "عمرك حسيت إنك بتضيع ساعات طويلة جداً قدام شاشة الكمبيوتر ومحرك البحث التقليدي عشان تدور على معلومة واحدة بسيطة، وفي الآخر كل اللي بيطلعلك إعلانات مزعجة ومقالات طويلة عريضة ملهاش أي قيمة حقيقية؟ طب لو قلتلك إن طريقة البحث القديمة دي خلاص بيموت عصرها، والبحث الذكي المعتمد على الذكاء الاصطناعي هو اللي بيسيطر تماماً على المشهد التكنولوجي النهاردة؟ في فيديو النهاردة من قناة أفكار ببلاش، هنتكلم بشكل تفصيلي وممتع عن أداة بيربلكسيتي الخارقة، وهي الأداة اللي هتخليك تبطل تستخدم محركات البحث القديمة نهائي، وتخليك أنجح بجداً وشغلك في ثواني معدودة وبدون ما تدفع ولا مليم واحد من جيبك. كمل الفيديو ده للآخر عشان هقولك ازاي تستخدمها صح وبأقصى كفاءة ممكنة"
+          LONG = "بعد ما تفتح موقع بيربلكسيتي هتلاقي قدامك مربع بحث بسيط وواضح، اكتب فيه سؤالك زي ما بتتكلم بالظبط من غير ما تفكر في كلمات مفتاحية ولا صياغة معقدة. الأداة هتفهم قصدك وتدور في مصادر موثوقة وترد عليك بإجابة مختصرة ومباشرة مع روابط المصادر اللي جابت منها المعلومة عشان تتأكد بنفسك. ولو الإجابة مش كافية تقدر تسأل سؤال تابع وتكمل الحوار لحد ما توصل للي انت عايزه. كمان تقدر ترفع ملف بي دي إف أو مقال طويل وتسأل عنه أي حاجة، والأداة هتلخصهولك وتجاوبك من جواه. الميزة اللي بتفرق بجد إن النسخة المجانية بتديك عدد كبير من عمليات البحث كل يوم من غير ما تدفع ولا مليم، وده بيخليها مناسبة للطلبة والباحثين وأي حد شغله معتمد على تدوير المعلومات بسرعة. تقدر كمان تختار وضع التركيز، يعني تحدد الأداة تدور في الأخبار بس أو في الأبحاث العلمية أو في اليوتيوب أو في كل المصادر، وده بيخلي النتايج أدق بكتير من البحث العادي. ولو بتشتغل في مجال معين زي البرمجة أو الطب أو التسويق تقدر تسأل أسئلة متخصصة وهتلاقي إجابات بمستوى كويس جداً مع ذكر المصدر لكل معلومة. وكل ده من غير ما تعمل حساب ولا تدفع اشتراك، النسخة المجانية كافية لمعظم الاستخدامات اليومية. جربها النهاردة وهتلاحظ الفرق من أول استخدام، وهتكتشف إنك بتوفر ساعات كل يوم كنت بتضيعها في التدوير بين الصفحات والإعلانات المزعجة."
+          print(f"HOOK words: {len(HOOK.split())}, LONG words: {len(LONG.split())}")
+          async def gen(text, voice, out):
+              comm = edge_tts.Communicate(text, voice)
+              await comm.save(out)
+              print(f"{voice} -> {out} OK")
+          async def main():
+              for voice, out in [("ar-EG-ShakirNeural", "/tmp/edge-shakir-hook.mp3"),
+                                ("ar-EG-SalmaNeural", "/tmp/edge-salma-hook.mp3")]:
+                  try:
+                      await gen(HOOK, voice, out)
+                  except Exception as e:
+                      print(f"{voice} HOOK FAILED: {type(e).__name__}: {e}")
+              try:
+                  await gen(LONG, "ar-EG-ShakirNeural", "/tmp/edge-shakir-long.mp3")
+              except Exception as e:
+                  print(f"Shakir LONG FAILED: {type(e).__name__}: {e}")
+          asyncio.run(main())
+          for f in ["/tmp/edge-shakir-hook.mp3", "/tmp/edge-salma-hook.mp3", "/tmp/edge-shakir-long.mp3"]:
+              r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                  "-of", "default=noprint_wrappers=1:nokey=1", f],
+                                 capture_output=True, text=True)
+              print(f, "duration:", r.stdout.strip() or "MISSING", "s")
+          PYEOF
+
+      - name: Upload Edge TTS samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edge-tts-samples
+          path: /tmp/edge-*.mp3
+          retention-days: 3
+          if-no-files-found: warn
