@@ -455,30 +455,37 @@ def tts_section(api_key, text, voice, out_mp3, retries=3):
 
 
 def build_voiceover(api_key, sections, voice):
-    """يولّد صوت كل قسم، ويدمجهم في voiceover.mp3، ويرجع مدة كل قسم."""
+    """يولّد صوت كل قسم، ويدمجهم في voiceover.mp3، ويرجع مدة كل قسم.
+
+    جوجل بيقيّد مكالمات TTS المجانية بعدد قليل في اليوم، فبندمج
+    الأقسام الخمسة في 3 مكالمات بس بدل 5: [المقدمة + إيه هي الأداة]
+    و[طريقة الاستخدام] و[طرق الربح + الخاتمة]. مدة كل قسم بتتقدر
+    من مدة مجموعته بنسبة عدد الكلمات (الترجمة بتتوزع أصلاً بنسبة
+    الكلمات، فالدقة كافية).
+    """
     os.makedirs(WORKDIR, exist_ok=True)
     log.info("TTS voice being sent: %r", voice.strip().lower())
+    if len(sections) == 5:
+        groups = [[0, 1], [2], [3, 4]]
+    else:
+        groups = [[i] for i in range(len(sections))]
     section_files = []
-    durations = []
-    for i, sec in enumerate(sections):
-        # سجل نص كل قسم قبل التحويل لصوت — لو جوجل رفض بـ 400،
-        # النص هو أول مشتبه فيه ولازم يبان في اللوج حرفيًا.
-        log.info("TTS section %d heading=%r words=%d chars=%d",
-                 i, sec.get("heading", ""), len(sec["text"].split()),
-                 len(sec["text"]))
-        log.info("TTS section %d text repr: %r", i, sec["text"][:400])
-        out = os.path.join(WORKDIR, f"voice-sec{i}.mp3")
-        dur = tts_section(api_key, sec["text"], voice, out)
+    durations = [0.0] * len(sections)
+    for gi, idxs in enumerate(groups):
+        group_text = " ".join(sections[i]["text"] for i in idxs)
+        words = [len(sections[i]["text"].split()) for i in idxs]
+        log.info("TTS group %d sections=%s words=%d chars=%d",
+                 gi, idxs, sum(words), len(group_text))
+        log.info("TTS group %d text repr: %r", gi, group_text[:400])
+        out = os.path.join(WORKDIR, f"voice-sec{gi}.mp3")
+        dur = tts_section(api_key, group_text, voice, out)
         section_files.append(out)
-        durations.append(dur)
-        if i < len(sections) - 1:
-            # جوجل بيقيّد طلبات TTS المجانية (429 بعد طلبين ورا بعض
-            # بسرعة) — نستنى 65 ثانية بين كل قسم والتاني عشان ما
-            # نتخطاش الحد. 5 أقسام = ~4 دقايق انتظار إضافية.
-            log.info("Waiting 65s before next TTS section (rate-limit pacing)...")
+        total_words = sum(words)
+        for i, w in zip(idxs, words):
+            durations[i] = dur * (w / total_words) if total_words else 0.0
+        if gi < len(groups) - 1:
+            log.info("Waiting 65s before next TTS group (rate-limit pacing)...")
             time.sleep(65)
-        section_files.append(out)
-        durations.append(dur)
     list_path = os.path.join(WORKDIR, "voice-list.txt")
     with open(list_path, "w", encoding="utf-8") as f:
         for p in section_files:
