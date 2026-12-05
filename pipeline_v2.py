@@ -432,9 +432,16 @@ def tts_section(api_key, text, voice, out_mp3, retries=2):
 def build_voiceover(api_key, sections, voice):
     """يولّد صوت كل قسم، ويدمجهم في voiceover.mp3، ويرجع مدة كل قسم."""
     os.makedirs(WORKDIR, exist_ok=True)
+    log.info("TTS voice being sent: %r", voice.strip().lower())
     section_files = []
     durations = []
     for i, sec in enumerate(sections):
+        # سجل نص كل قسم قبل التحويل لصوت — لو جوجل رفض بـ 400،
+        # النص هو أول مشتبه فيه ولازم يبان في اللوج حرفيًا.
+        log.info("TTS section %d heading=%r words=%d chars=%d",
+                 i, sec.get("heading", ""), len(sec["text"].split()),
+                 len(sec["text"]))
+        log.info("TTS section %d text repr: %r", i, sec["text"][:400])
         out = os.path.join(WORKDIR, f"voice-sec{i}.mp3")
         dur = tts_section(api_key, sec["text"], voice, out)
         section_files.append(out)
