@@ -1,0 +1,82 @@
+name: Charon Voiceover - Per-Entry Batch
+on:
+  workflow_dispatch:
+    inputs:
+      start_idx:
+        description: 'First entry index to generate (1-102)'
+        required: true
+        default: '1'
+      count:
+        description: 'How many entries to generate'
+        required: true
+        default: '15'
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q requests
+      - name: Generate Charon entries (batch)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          START_IDX: ${{ inputs.start_idx }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, base64, os, subprocess, time, requests
+          all_items = json.loads(r'''[{"idx": 1, "text": "تخيل إنك تبدأ شغل بكرة الصبح"}, {"idx": 2, "text": "من غير ما تدفع جنيه"}, {"idx": 3, "text": "ومن غير ما تحتاج خبرة"}, {"idx": 4, "text": "في الفيديو ده هوريك طريقة بسيطة"}, {"idx": 5, "text": "تكسب بيها من الذكاء الاصطناعي، خطوة بخطوة، ومن موبايلك"}, {"idx": 6, "text": "ابقى معايا للآخر"}, {"idx": 7, "text": "لأن الخطوة الرابعة هي اللي بتفرق"}, {"idx": 8, "text": "بين اللي بيبدأ واللي بيكمل"}, {"idx": 9, "text": "أنا عارف إنك سمعت كلام"}, {"idx": 10, "text": "كتير عن الذكاء الاصطناعي"}, {"idx": 11, "text": "بس المشكلة إن أغلب الفيديوهات بتقولك"}, {"idx": 12, "text": "اكسب من الذكاء الاصطناعي وتسيبك من"}, {"idx": 13, "text": "غير ما تعرف تبدأ منين"}, {"idx": 14, "text": "الحقيقة إن فيه ناس كتير عندها"}, {"idx": 15, "text": "صفحات بيع على فيسبوك وإنستجرام"}, {"idx": 16, "text": "ومحتاجة حد يكتبلها وصف المنتجات"}, {"idx": 17, "text": "وحد يرد على الرسايل"}, {"idx": 18, "text": "وحد ينظم الشغل"}, {"idx": 19, "text": "ومعظمهم مش عندهم وقت ولا خبرة"}, {"idx": 20, "text": "وده اللي هنستغله"}, {"idx": 21, "text": "هنركز النهارده على خدمة واحدة بس"}, {"idx": 22, "text": "كتابة وصف المنتجات وبوستات البيع لصفحات صغيرة"}, {"idx": 23, "text": "وهنستخدم تشات جي بي تي النسخة المجانية"}, {"idx": 24, "text": "يعني من غير أي اشتراك"}, {"idx": 25, "text": "الخطوة الأولى"}, {"idx": 26, "text": "اختار خدمة واحدة بس"}, {"idx": 27, "text": "أكبر غلطة إنك تقول للناس"}, {"idx": 28, "text": "أنا بعمل أي حاجة"}, {"idx": 29, "text": "لأن محدش بيثق في"}, {"idx": 30, "text": "اللي بيعمل كل حاجة"}, {"idx": 31, "text": "قول أنا بكتب وصف منتجات لصفحات الملابس، أو الإكسسوارات"}, {"idx": 32, "text": "أو الأكل البيتي"}, {"idx": 33, "text": "اختار مجال تفهم فيه شوية أو بتحبه. ولما تحدد"}, {"idx": 34, "text": "اكتب جملة واحدة تعرف بيها نفسك"}, {"idx": 35, "text": "أنا بكتب أوصاف منتجات"}, {"idx": 36, "text": "تخلي الزبون يضغط اشتري"}, {"idx": 37, "text": "الجملة دي هتبقى أول سطر"}, {"idx": 38, "text": "في أي رسالة هتبعتها"}, {"idx": 39, "text": "الخطوة التانية: اعمل عينات"}, {"idx": 40, "text": "افتح تشات جي بي تي النسخة المجانية"}, {"idx": 41, "text": "ودور على ثلاث صفحات بيع موجودة فعلًا"}, {"idx": 42, "text": "وصف منتجاتها ضعيف أو ناقص"}, {"idx": 43, "text": "خد اسم المنتج وسعره"}, {"idx": 44, "text": "واكتب لـ تشات جي بي تي طلب واضح، زي"}, {"idx": 45, "text": "اكتب وصف لمنتج كذا"}, {"idx": 46, "text": "لصفحة بيع على فيسبوك، بالعامية المصرية"}, {"idx": 47, "text": "في أربع جمل"}, {"idx": 48, "text": "يبرز الفايدة ويخلي الزبون يطلب. هيديك نسخة"}, {"idx": 49, "text": "بس متنسخهاش زي ما هي. اقراها"}, {"idx": 50, "text": "وعدل أي كلام مش طبيعي"}, {"idx": 51, "text": "وشيل أي معلومة مش متأكد منها"}, {"idx": 52, "text": "لأن تشات جي بي تي ممكن يألف تفاصيل مش موجودة"}, {"idx": 53, "text": "وفي الآخر حط الوصف في صورة نظيفة"}, {"idx": 54, "text": "كده بقى عندك ثلاث عينات"}, {"idx": 55, "text": "وده أهم حاجة هتبعتها"}, {"idx": 56, "text": "الخطوة التالتة"}, {"idx": 57, "text": "دور على أول عميل"}, {"idx": 58, "text": "ادخل فيسبوك وإنستجرام"}, {"idx": 59, "text": "واكتب في البحث مجال المنتجات اللي اخترته"}, {"idx": 60, "text": "واختار عشر صفحات صغيرة لسه بتبدأ"}, {"idx": 61, "text": "ابعتلهم رسالة قصيرة ومحترمة: أهلًا"}, {"idx": 62, "text": "شفت صفحتكم وعجبتني منتجاتكم"}, {"idx": 63, "text": "أنا بكتب أوصاف منتجات"}, {"idx": 64, "text": "وكتبت لكم وصف لمنتج عندكم كعينة مجانية"}, {"idx": 65, "text": "لو عجبكم أقدر أعمل لكم باقي المنتجات. وارفق العينة"}, {"idx": 66, "text": "متبعتش نفس الرسالة نسخ لصق"}, {"idx": 67, "text": "لكل الصفحات من غير ما"}, {"idx": 68, "text": "تغير اسم الصفحة واسم المنتج"}, {"idx": 69, "text": "لأن الناس بتحس"}, {"idx": 70, "text": "ولو محدش رد بعد يومين"}, {"idx": 71, "text": "ابعت متابعة لطيفة مرة واحدة بس"}, {"idx": 72, "text": "الخطوة الرابعة: السعر"}, {"idx": 73, "text": "أول عميل ابدأ معاه بسعر بسيط"}, {"idx": 74, "text": "أو باقة صغيرة"}, {"idx": 75, "text": "لأن هدفك أول تقييم وأول"}, {"idx": 76, "text": "شهادة من حد حقيقي"}, {"idx": 77, "text": "أنا مقدرش أقولك رقم مضمون"}, {"idx": 78, "text": "لأن الأسعار بتختلف حسب المجال والصفحة"}, {"idx": 79, "text": "فشوف الصفحات اللي بتقدم"}, {"idx": 80, "text": "نفس الخدمة بتاخد كام"}, {"idx": 81, "text": "وابدأ أقل منهم شوية"}, {"idx": 82, "text": "وحط الاتفاق واضح من الأول: كام منتج، كام تعديل"}, {"idx": 83, "text": "ومتى التسليم"}, {"idx": 84, "text": "ولما تخلص الشغل"}, {"idx": 85, "text": "اطلب من العميل كلمة تقييم"}, {"idx": 86, "text": "بسيطة تحطها في صفحتك"}, {"idx": 87, "text": "وبعد كام عميل، ارفع السعر"}, {"idx": 88, "text": "قبل ما تبدأ، تلات أخطاء. الأول"}, {"idx": 89, "text": "متقعدش أسبوع تصمم لوجو وتجهز صفحة"}, {"idx": 90, "text": "قبل ما يكون عندك عميل واحد. التاني"}, {"idx": 91, "text": "متنسخش كلام تشات جي بي تي من غير مراجعة. والتالت"}, {"idx": 92, "text": "متصدقش أي حد يقولك هتكسب"}, {"idx": 93, "text": "آلاف من أول أسبوع. ابدأ صغير"}, {"idx": 94, "text": "واتعلم من أول عميل"}, {"idx": 95, "text": "لو الفكرة عجبتك"}, {"idx": 96, "text": "اكتب في التعليقات أنهي مجال هتختار"}, {"idx": 97, "text": "وتابع قناة أفكار ببلاش"}, {"idx": 98, "text": "لأن كل فيديو فيه فكرة جديدة"}, {"idx": 99, "text": "تبدأ بيها من غير رأس مال"}, {"idx": 100, "text": "ولو عايز فكرة معينة نعملها"}, {"idx": 101, "text": "قولنا في التعليقات"}, {"idx": 102, "text": "نشوفك في الفيديو الجاي"}]''')
+          start = int(os.environ['START_IDX'])
+          count = int(os.environ['COUNT'])
+          items = [it for it in all_items if start <= it['idx'] < start + count]
+          key = os.environ['GEMINI_API_KEY']
+          url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + key
+          done = []
+          for ii, it in enumerate(items):
+              out = 'charon-e%03d.mp3' % it['idx']
+              ok = False
+              for attempt in range(3):
+                  try:
+                      r = requests.post(url, json={
+                          'contents': [{'parts': [{'text': it['text']}]}],
+                          'generationConfig': {
+                              'responseModalities': ['AUDIO'],
+                              'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': 'charon'}}}
+                          }}, timeout=120)
+                      if r.status_code == 200:
+                          data = r.json()
+                          b64 = data['candidates'][0]['content']['parts'][0]['inlineData']['data']
+                          pcm = base64.b64decode(b64)
+                          open('tmp.pcm','wb').write(pcm)
+                          subprocess.run(['ffmpeg','-y','-v','error','-f','s16le','-ar','24000','-ac','1','-i','tmp.pcm','-c:a','libmp3lame','-q:a','2',out], check=True)
+                          print('entry %03d OK (%d bytes)' % (it['idx'], os.path.getsize(out)), flush=True)
+                          done.append(it['idx'])
+                          ok = True
+                          break
+                      else:
+                          print('entry %03d attempt %d HTTP %d: %s' % (it['idx'], attempt+1, r.status_code, r.text[:200]), flush=True)
+                  except Exception as e:
+                      print('entry %03d attempt %d error: %s' % (it['idx'], attempt+1, e), flush=True)
+                  if attempt < 2:
+                      time.sleep(60 * (attempt + 1))
+              if not ok:
+                  print('QUOTA EXHAUSTED at entry %03d — stopping batch, keeping %d done' % (it['idx'], len(done)), flush=True)
+                  break
+              if ii < len(items) - 1:
+                  time.sleep(65)
+          print('BATCH DONE: %d/%d entries' % (len(done), len(items)), flush=True)
+          with open('batch-done.json','w') as f:
+              json.dump({'done': done}, f)
+          PYEOF
+      - name: Upload Charon batch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: charon-batch-${{ inputs.start_idx }}
+          path: |
+            charon-e*.mp3
+            batch-done.json
+          retention-days: 7
