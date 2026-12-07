@@ -1,0 +1,61 @@
+name: Charon Voiceover - Per-Entry Test (1-15)
+on:
+  workflow_dispatch:
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q requests
+      - name: Generate Charon per entry (15 entries, 65s pacing)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, base64, os, subprocess, time, requests
+          items = json.loads(r'''[{"idx": 1, "text": "تخيل إنك تبدأ شغل بكرة الصبح"}, {"idx": 2, "text": "من غير ما تدفع جنيه"}, {"idx": 3, "text": "ومن غير ما تحتاج خبرة"}, {"idx": 4, "text": "في الفيديو ده هوريك طريقة بسيطة"}, {"idx": 5, "text": "تكسب بيها من الذكاء الاصطناعي، خطوة بخطوة، ومن موبايلك"}, {"idx": 6, "text": "ابقى معايا للآخر"}, {"idx": 7, "text": "لأن الخطوة الرابعة هي اللي بتفرق"}, {"idx": 8, "text": "بين اللي بيبدأ واللي بيكمل"}, {"idx": 9, "text": "أنا عارف إنك سمعت كلام"}, {"idx": 10, "text": "كتير عن الذكاء الاصطناعي"}, {"idx": 11, "text": "بس المشكلة إن أغلب الفيديوهات بتقولك"}, {"idx": 12, "text": "اكسب من الذكاء الاصطناعي وتسيبك من"}, {"idx": 13, "text": "غير ما تعرف تبدأ منين"}, {"idx": 14, "text": "الحقيقة إن فيه ناس كتير عندها"}, {"idx": 15, "text": "صفحات بيع على فيسبوك وإنستجرام"}]''')
+          key = os.environ['GEMINI_API_KEY']
+          url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + key
+          for ii, it in enumerate(items):
+              out = 'charon-e%03d.mp3' % it['idx']
+              ok = False
+              for attempt in range(3):
+                  try:
+                      r = requests.post(url, json={
+                          'contents': [{'parts': [{'text': it['text']}]}],
+                          'generationConfig': {
+                              'responseModalities': ['AUDIO'],
+                              'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': 'charon'}}}
+                          }}, timeout=120)
+                      if r.status_code == 200:
+                          data = r.json()
+                          b64 = data['candidates'][0]['content']['parts'][0]['inlineData']['data']
+                          pcm = base64.b64decode(b64)
+                          open('tmp.pcm','wb').write(pcm)
+                          subprocess.run(['ffmpeg','-y','-v','error','-f','s16le','-ar','24000','-ac','1','-i','tmp.pcm','-c:a','libmp3lame','-q:a','2',out], check=True)
+                          print('entry %03d OK (%d bytes)' % (it['idx'], os.path.getsize(out)), flush=True)
+                          ok = True
+                          break
+                      else:
+                          print('entry %03d attempt %d HTTP %d: %s' % (it['idx'], attempt+1, r.status_code, r.text[:300]), flush=True)
+                  except Exception as e:
+                      print('entry %03d attempt %d error: %s' % (it['idx'], attempt+1, e), flush=True)
+                  if attempt < 2:
+                      time.sleep(60 * (attempt + 1))
+              if not ok:
+                  raise SystemExit('FAILED entry %03d' % it['idx'])
+              if ii < len(items) - 1:
+                  print('pacing: sleeping 65s', flush=True)
+                  time.sleep(65)
+          print('ALL ENTRIES DONE', flush=True)
+          PYEOF
+      - name: Upload Charon per-entry test
+        uses: actions/upload-artifact@v4
+        with:
+          name: charon-per-entry-test
+          path: charon-e*.mp3
+          retention-days: 3
