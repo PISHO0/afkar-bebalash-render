@@ -1,0 +1,61 @@
+name: Charon Voiceover - Earn AI Video
+on:
+  workflow_dispatch:
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q requests
+      - name: Generate Charon voiceover (4 groups, 65s pacing)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, base64, os, subprocess, time, requests
+          groups = json.loads(r'''[{"group": 1, "scenes": [1, 2], "words": 125, "text": "تخيل إنك تبدأ شغل بكرة الصبح من غير ما تدفع جنيه ومن غير ما تحتاج خبرة في الفيديو ده هوريك طريقة بسيطة تكسب بيها من الذكاء الاصطناعي، خطوة بخطوة، ومن موبايلك ابقى معايا للآخر لأن الخطوة الرابعة هي اللي بتفرق بين اللي بيبدأ واللي بيكمل أنا عارف إنك سمعت كلام كتير عن الذكاء الاصطناعي بس المشكلة إن أغلب الفيديوهات بتقولك اكسب من الذكاء الاصطناعي وتسيبك من غير ما تعرف تبدأ منين الحقيقة إن فيه ناس كتير عندها صفحات بيع على فيسبوك وإنستجرام ومحتاجة حد يكتبلها وصف المنتجات وحد يرد على الرسايل وحد ينظم الشغل ومعظمهم مش عندهم وقت ولا خبرة وده اللي هنستغله هنركز النهارده على خدمة واحدة بس كتابة وصف المنتجات وبوستات البيع لصفحات صغيرة وهنستخدم تشات جي بي تي النسخة المجانية يعني من غير أي اشتراك"}, {"group": 2, "scenes": [3, 4], "words": 157, "text": "الخطوة الأولى اختار خدمة واحدة بس أكبر غلطة إنك تقول للناس أنا بعمل أي حاجة لأن محدش بيثق في اللي بيعمل كل حاجة قول أنا بكتب وصف منتجات لصفحات الملابس، أو الإكسسوارات أو الأكل البيتي اختار مجال تفهم فيه شوية أو بتحبه. ولما تحدد اكتب جملة واحدة تعرف بيها نفسك أنا بكتب أوصاف منتجات تخلي الزبون يضغط اشتري الجملة دي هتبقى أول سطر في أي رسالة هتبعتها الخطوة التانية: اعمل عينات افتح تشات جي بي تي النسخة المجانية ودور على ثلاث صفحات بيع موجودة فعلًا وصف منتجاتها ضعيف أو ناقص خد اسم المنتج وسعره واكتب لـ تشات جي بي تي طلب واضح، زي اكتب وصف لمنتج كذا لصفحة بيع على فيسبوك، بالعامية المصرية في أربع جمل يبرز الفايدة ويخلي الزبون يطلب. هيديك نسخة بس متنسخهاش زي ما هي. اقراها وعدل أي كلام مش طبيعي وشيل أي معلومة مش متأكد منها لأن تشات جي بي تي ممكن يألف تفاصيل مش موجودة وفي الآخر حط الوصف في صورة نظيفة كده بقى عندك ثلاث عينات وده أهم حاجة هتبعتها"}, {"group": 3, "scenes": [5, 6], "words": 152, "text": "الخطوة التالتة دور على أول عميل ادخل فيسبوك وإنستجرام واكتب في البحث مجال المنتجات اللي اخترته واختار عشر صفحات صغيرة لسه بتبدأ ابعتلهم رسالة قصيرة ومحترمة: أهلًا شفت صفحتكم وعجبتني منتجاتكم أنا بكتب أوصاف منتجات وكتبت لكم وصف لمنتج عندكم كعينة مجانية لو عجبكم أقدر أعمل لكم باقي المنتجات. وارفق العينة متبعتش نفس الرسالة نسخ لصق لكل الصفحات من غير ما تغير اسم الصفحة واسم المنتج لأن الناس بتحس ولو محدش رد بعد يومين ابعت متابعة لطيفة مرة واحدة بس الخطوة الرابعة: السعر أول عميل ابدأ معاه بسعر بسيط أو باقة صغيرة لأن هدفك أول تقييم وأول شهادة من حد حقيقي أنا مقدرش أقولك رقم مضمون لأن الأسعار بتختلف حسب المجال والصفحة فشوف الصفحات اللي بتقدم نفس الخدمة بتاخد كام وابدأ أقل منهم شوية وحط الاتفاق واضح من الأول: كام منتج، كام تعديل ومتى التسليم ولما تخلص الشغل اطلب من العميل كلمة تقييم بسيطة تحطها في صفحتك وبعد كام عميل، ارفع السعر"}, {"group": 4, "scenes": [7, 8], "words": 78, "text": "قبل ما تبدأ، تلات أخطاء. الأول متقعدش أسبوع تصمم لوجو وتجهز صفحة قبل ما يكون عندك عميل واحد. التاني متنسخش كلام تشات جي بي تي من غير مراجعة. والتالت متصدقش أي حد يقولك هتكسب آلاف من أول أسبوع. ابدأ صغير واتعلم من أول عميل لو الفكرة عجبتك اكتب في التعليقات أنهي مجال هتختار وتابع قناة أفكار ببلاش لأن كل فيديو فيه فكرة جديدة تبدأ بيها من غير رأس مال ولو عايز فكرة معينة نعملها قولنا في التعليقات نشوفك في الفيديو الجاي"}]''')
+          key = os.environ['GEMINI_API_KEY']
+          url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + key
+          for gi, g in enumerate(groups):
+              out = 'charon-group%d.mp3' % g['group']
+              ok = False
+              for attempt in range(3):
+                  try:
+                      r = requests.post(url, json={
+                          'contents': [{'parts': [{'text': g['text']}]}],
+                          'generationConfig': {
+                              'responseModalities': ['AUDIO'],
+                              'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': 'charon'}}}
+                          }}, timeout=180)
+                      if r.status_code == 200:
+                          data = r.json()
+                          b64 = data['candidates'][0]['content']['parts'][0]['inlineData']['data']
+                          pcm = base64.b64decode(b64)
+                          open('tmp.pcm','wb').write(pcm)
+                          subprocess.run(['ffmpeg','-y','-v','error','-f','s16le','-ar','24000','-ac','1','-i','tmp.pcm','-c:a','libmp3lame','-q:a','2',out], check=True)
+                          print('group %d OK (%d bytes)' % (g['group'], os.path.getsize(out)), flush=True)
+                          ok = True
+                          break
+                      else:
+                          print('group %d attempt %d HTTP %d: %s' % (g['group'], attempt+1, r.status_code, r.text[:300]), flush=True)
+                  except Exception as e:
+                      print('group %d attempt %d error: %s' % (g['group'], attempt+1, e), flush=True)
+                  if attempt < 2:
+                      time.sleep(60 * (attempt + 1))
+              if not ok:
+                  raise SystemExit('FAILED group %d' % g['group'])
+              if gi < len(groups) - 1:
+                  print('pacing: sleeping 65s before next group', flush=True)
+                  time.sleep(65)
+          print('ALL GROUPS DONE', flush=True)
+          PYEOF
+      - name: Upload Charon voiceover
+        uses: actions/upload-artifact@v4
+        with:
+          name: charon-voiceover
+          path: charon-group*.mp3
+          retention-days: 3
